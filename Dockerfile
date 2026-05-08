@@ -1,4 +1,3 @@
-RUN exit 1
 # STAGE 1: Builder
 FROM python:3.10-slim AS builder
 
@@ -28,4 +27,3 @@ COPY --chown=safepatient:safepatient . /app
 
 # Final entrypoint (simulated)
 CMD ["python", "-m", "http.server", "8080"]
-
