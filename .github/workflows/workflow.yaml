@@ -1,0 +1,71 @@
+name: High-Integrity Promotion Pipeline
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+
+jobs:
+  audit:
+    name: Integrity Audit (Data & Code)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
+        run: pip install dvc pandas
+
+      - name: Pull Data (DVC)
+        run: |
+          # Mock configuring a local DVC remote and pulling data
+          dvc remote add -d myremote /tmp/dvc-storage || true
+          dvc pull
+
+      - name: Run Schema & Quality Checks
+        run: python check_data.py
+
+  build:
+    name: Forensic Build (Docker)
+    needs: audit
+    runs-on: ubuntu-latest
+    # run only on main branch and if the commit message contains [build-image]
+    if: |
+      (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-image]')) || 
+      startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Attempt Docker Build
+        run: |
+          # We redirect output to a log file so we can upload it if it fails
+          docker build -t safe-health/patient-risk:latest . > build-logs.txt 2>&1
+
+      - name: Upload Logs on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-crash-logs
+          path: build-logs.txt
+
+  promote:
+    name: Production Promotion (The Final Gate)
+    needs: build
+    runs-on: ubuntu-latest
+    # only run when a Tag is pushed
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Promote to Clinical Production
+        run: |
+          # Extract the tag name
+          TAG_NAME=${GITHUB_REF#refs/tags/}
+          echo "Promoting $TAG_NAME to Clinic..."
+          echo "Promotion of model version $TAG_NAME successful."
